@@ -87,6 +87,8 @@
   }
 
   /* faixa de numeração de fotos por vistoriador (equipe de até 4): 1–499, 501–999, 1001–1499, 1501–1999 */
+  /* rótulo do vistoriador: número + nome digitado por ele no próprio celular (quando conhecido) */
+  const nomeVistoriador = (n, nome) => nome ? `Vistoriador ${n} — ${nome}` : `Vistoriador ${n}`;
   const faixaVistoriador = () => { const n = +S.cfg.vistoriadorNum; return n ? { ini: (n - 1) * 500 + 1, fim: n * 500 - 1 } : null; };
 
   const fotosDe = (num, k) => S.fotos.filter(f => f.estacao === num && (k === undefined || f.chave === k)).sort((a, b) => a.num - b.num);
@@ -891,9 +893,9 @@
       <section class="card">
         <h3>Equipe</h3>
         <label>Este aparelho é do
-          <select data-cfg="vistoriadorNum"><option value="0">Vistoria individual (sem equipe)</option>${[1, 2, 3, 4].map(n => `<option value="${n}" ${+c.vistoriadorNum === n ? 'selected' : ''}>Vistoriador ${n} — fotos ${Fotos.pad((n - 1) * 500 + 1, 3)} a ${n * 500 - 1}</option>`).join('')}</select>
+          <select data-cfg="vistoriadorNum"><option value="0">Vistoria individual (sem equipe)</option>${[1, 2, 3, 4].map(n => `<option value="${n}" ${+c.vistoriadorNum === n ? 'selected' : ''}>Vistoriador ${n} (fotos ${Fotos.pad((n - 1) * 500 + 1, 3)} a ${n * 500 - 1})</option>`).join('')}</select>
         </label>
-        <label>Nome do vistoriador<input type="text" data-cfg="vistoriadorPadrao" value="${h(c.vistoriadorPadrao)}"></label>
+        <label>Seu nome<input type="text" data-cfg="vistoriadorPadrao" value="${h(c.vistoriadorPadrao)}" placeholder="Digite seu nome" autocomplete="name"></label>
         <label>Acompanhante padrão<input type="text" data-cfg="acompanhantePadrao" value="${h(c.acompanhantePadrao)}"></label>
         <p class="dica">Nome e acompanhante são preenchidos ao iniciar cada estação. ${fx ? `Fotos deste aparelho: ${Fotos.pad(fx.ini, 3)} a ${fx.fim} (padrão JFAP_Lxx_Fyyy mantido, sem repetir números entre a equipe).` : 'Com equipe, escolha um número diferente em cada celular.'}</p>
       </section>
@@ -1073,7 +1075,7 @@
   }
 
   // API para o módulo de exportação
-  window.App = { S, st, porNum, EST, D, fotosDe, faixaFotos, evidenciasItem, textoQuesito, nomeItem, dataBR, dataHoraBR, carregar, h, nl, pct, num1, pad2, STATUS_TXT, corNota, corPrio };
+  window.App = { S, st, porNum, EST, D, nomeVistoriador, fotosDe, faixaFotos, evidenciasItem, textoQuesito, nomeItem, dataBR, dataHoraBR, carregar, h, nl, pct, num1, pad2, STATUS_TXT, corNota, corPrio };
 
   (async () => {
     try {

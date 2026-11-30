@@ -49,9 +49,16 @@ Os dados ficam salvos **somente no dispositivo** (IndexedDB). Faça backups com 
 
 ## Equipe (até 4 vistoriadores) e envio para o Google Drive
 
-**Equipe.** Em *Mais → Configurações*, cada celular escolhe **Vistoriador 1, 2, 3 ou 4**. As fotos de cada um
-usam uma faixa própria de números (1: 001–499 · 2: 501–999 · 3: 1001–1499 · 4: 1501–1999), mantendo o
-padrão `JFAP_L<estação>_F<foto>` sem repetir números. As estações são divididas entre a equipe.
+**Equipe.** Em *Mais → Configurações*, cada celular escolhe seu número de vistoriador e cada pessoa
+digita o próprio nome. As fotos de cada um usam uma faixa própria de números, mantendo o padrão
+`JFAP_L<estação>_F<foto>` sem repetir números. As estações são divididas entre a equipe.
+
+| Nº | Fotos |
+|---|---|
+| Vistoriador 1 | 001–499 |
+| Vistoriador 2 | 501–999 |
+| Vistoriador 3 | 1001–1499 |
+| Vistoriador 4 | 1501–1999 |
 
 **Envio periódico.** O salvamento no aparelho é imediato (cada toque é gravado na hora). A cópia para o
 Google Drive é feita a cada **10 minutos** (configurável: 5, 10, 15, 30 min ou só manual), apenas do que
