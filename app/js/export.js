@@ -174,7 +174,7 @@ const Export = (() => {
   async function adicionarFotos(zip, pasta, prog) {
     const { S } = A();
     const dir = zip.folder(pasta);
-    S.fotos.forEach(f => dir.file(f.id + '.jpg', f.blob));
+    S.fotos.filter(f => f.blob).forEach(f => dir.file(f.id + '.jpg', f.blob));
     dir.file('indice_fotos.csv', csvFotos());
     prog(`${S.fotos.length} foto(s) adicionadas…`);
   }
@@ -319,7 +319,7 @@ const Export = (() => {
       const fs = fotosDe(e.num);
       if (fs.length) {
         html += `<h3>Registro fotográfico</h3><div class="r-fotos">`;
-        for (const f of fs) html += `<figure><img src="${await img(f, 1100)}" alt="${h(f.id)}"><figcaption><b>${h(f.id)}</b> — ${h(nomeItem(e.num, f.chave))}${f.legenda ? '<br>' + h(f.legenda) : ''}<br><small>${dataHoraBR(f.ts)}</small></figcaption></figure>`;
+        for (const f of fs) html += `<figure>${f.blob ? `<img src="${await img(f, 1100)}" alt="${h(f.id)}">` : `<p class="r-link">Foto no Google Drive: ${f.url ? `<a href="${h(f.url)}">${h(f.url)}</a>` : '—'}</p>`}<figcaption><b>${h(f.id)}</b> — ${h(nomeItem(e.num, f.chave))}${f.legenda ? '<br>' + h(f.legenda) : ''}<br><small>${dataHoraBR(f.ts)}</small></figcaption></figure>`;
         html += `</div>`;
       }
       html += `</section>`;
@@ -473,42 +473,65 @@ const Export = (() => {
     return !!(f.obs || f.pend || f.verP || f.verV || f.assin);
   }
 
-  async function consolidar({ prog = () => {} } = {}) {
-    const { S, EST, porNum } = A();
-    prog('Buscando dados da equipe no Google Drive…');
-    const r = await Nuvem.equipe();
-    const membros = (r.equipe || []).filter(m => m.dados && Array.isArray(m.dados.estacoes)).sort((a, b) => a.vistoriador - b.vistoriador);
+  /* Junta os dados dos vistoriadores num "arquivo da equipe" (somente leitura no app).
+     membros: [{ vistoriador, atualizado, dados: {nome, enviado, estacoes, fotos}, links }] */
+  function montarEquipe(membros) {
+    const { EST, porNum } = A();
+    membros = membros.filter(m => m && m.dados && Array.isArray(m.dados.estacoes)).sort((a, b) => a.vistoriador - b.vistoriador);
     if (!membros.length) throw new Error('nenhum vistoriador enviou dados ainda');
-
-    const est = {}; const origem = {}; const conflitos = [];
+    const nome = m => String(m.dados.nome || '').trim();
+    const estacoes = []; const origem = {}; const conflitos = [];
     for (const e of EST) {
       const cands = membros.map(m => ({ m, s: m.dados.estacoes.find(x => x.num === e.num) })).filter(x => temConteudo(x.s));
       if (!cands.length) continue;
       cands.sort((a, b) => (b.s.upd || 0) - (a.s.upd || 0));
-      est[e.num] = JSON.parse(JSON.stringify(cands[0].s));
-      origem[e.num] = cands[0].m;
-      if (cands.length > 1) conflitos.push(`${String(e.num).padStart(2, '0')} (${cands.map(c => A().nomeVistoriador(c.m.vistoriador, c.m.dados.nome)).join(', ')} — usada a versão mais recente, de ${A().nomeVistoriador(cands[0].m.vistoriador, cands[0].m.dados.nome)})`);
+      estacoes.push(JSON.parse(JSON.stringify(cands[0].s)));
+      origem[e.num] = cands[0].m.vistoriador;
+      if (cands.length > 1) conflitos.push(`${String(e.num).padStart(2, '0')} (${cands.map(c => A().nomeVistoriador(c.m.vistoriador, nome(c.m))).join(', ')} — usada a versão mais recente, de ${A().nomeVistoriador(cands[0].m.vistoriador, nome(cands[0].m))})`);
     }
-    // fotos: as de todos os vistoriadores (numeração por faixa não se repete); link do Drive quando houver
-    const fotos = [];
-    const vistos = new Set();
+    // fotos de todos (as faixas de numeração não se repetem); link do Drive quando houver
+    const fotos = []; const vistos = new Set();
     for (const m of membros) for (const f of m.dados.fotos || []) {
       if (vistos.has(f.id) || !porNum[f.estacao]) continue;
       vistos.add(f.id);
-      fotos.push(Object.assign({}, f, { url: (m.links || {})[f.id + '.jpg'] || f.url || '' }));
+      const { blob, thumb, ...meta } = f;
+      fotos.push(Object.assign(meta, { url: (m.links || {})[f.id + '.jpg'] || f.url || '', vistoriador: m.vistoriador }));
     }
+    return {
+      app: 'vistoria-jfap-equipe', versao: 1, gerado: new Date().toISOString(),
+      membros: membros.map(m => ({
+        vistoriador: m.vistoriador, nome: nome(m), enviado: m.dados.enviado || m.atualizado || '',
+        estacoes: Object.keys(origem).filter(n => origem[n] === m.vistoriador).map(Number),
+        fotos: (m.dados.fotos || []).length
+      })),
+      estacoes, origem, fotos, conflitos
+    };
+  }
 
-    const nEst = Object.keys(est).length;
+  async function equipeDoDrive(prog = () => {}) {
+    prog('Buscando dados da equipe no Google Drive…');
+    const r = await Nuvem.equipe();
+    return montarEquipe(r.equipe || []);
+  }
+
+  /* gera a planilha a partir de um arquivo da equipe (sem alterar os dados do aparelho) */
+  async function xlsxEquipe(eq, prog = () => {}) {
+    const { S } = A();
+    const est = {}; eq.estacoes.forEach(s => { est[s.num] = JSON.parse(JSON.stringify(s)); });
     const guardEst = S.est, guardFotos = S.fotos;
-    let blob;
     try {
       Nuvem.pausar(true);
-      S.est = est; S.fotos = fotos;
-      blob = await gerarXlsx({ fotos: false, prog });
+      S.est = est; S.fotos = eq.fotos.map(f => Object.assign({}, f));
+      return await gerarXlsx({ fotos: false, prog });
     } finally {
       S.est = guardEst; S.fotos = guardFotos;
-      Nuvem.pausar(false);
+      if (!A().S.modoEquipe) Nuvem.pausar(false);
     }
+  }
+
+  async function consolidar({ prog = () => {} } = {}) {
+    const eq = await equipeDoDrive(prog);
+    const blob = await xlsxEquipe(eq, prog);
     baixar(blob, `Vistoria_JFAP_CONSOLIDADA_${carimboData()}.xlsx`);
     prog('Salvando cópia no Drive…');
     let salvo = '';
@@ -517,9 +540,9 @@ const Export = (() => {
       await Nuvem.post({ acao: 'planilha', vistoriador: 'EQUIPE', nome: 'Vistoria_JFAP_CONSOLIDADA.xlsx', base64: b64 });
       salvo = ' Cópia salva em Vistoria JFAP / Consolidado.';
     } catch (err) { salvo = ' (não foi possível salvar a cópia no Drive: ' + err.message + ')'; }
-    const porV = membros.map(m => `${A().nomeVistoriador(m.vistoriador, m.dados.nome)}: ${Object.values(origem).filter(o => o === m).length} estação(ões)`).join(' · ');
-    return `Consolidado ✔ — ${nEst} estação(ões), ${fotos.length} foto(s). ${porV}.${conflitos.length ? ' Atenção, estações preenchidas por mais de um vistoriador: ' + conflitos.join('; ') + '.' : ''}${salvo}`;
+    const porV = eq.membros.map(m => `${A().nomeVistoriador(m.vistoriador, m.nome)}: ${m.estacoes.length} estação(ões)`).join(' · ');
+    return `Consolidado ✔ — ${eq.estacoes.length} estação(ões), ${eq.fotos.length} foto(s). ${porV}.${eq.conflitos.length ? ' Atenção, estações preenchidas por mais de um vistoriador: ' + eq.conflitos.join('; ') + '.' : ''}${salvo}`;
   }
 
-  return { xlsx, gerarXlsx, zipFotos, backup, restaurar, pacote, relatorio, importarXlsx, consolidar };
+  return { xlsx, gerarXlsx, zipFotos, backup, restaurar, pacote, relatorio, importarXlsx, consolidar, montarEquipe, equipeDoDrive, xlsxEquipe, baixar };
 })();

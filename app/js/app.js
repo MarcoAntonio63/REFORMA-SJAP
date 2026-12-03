@@ -37,6 +37,7 @@
      logo após um toque. Se uma gravação da mesma estação estiver em curso, grava de novo ao final. */
   const gravando = {}, regravar = {};
   function salvarEst(num) {
+    if (S.modoEquipe) return;                 // painel da equipe: somente leitura
     st(num).upd = Date.now();
     indicador('pendente');
     if (gravando[num]) { regravar[num] = true; return; }
@@ -120,16 +121,84 @@
     window.scrollTo(0, 0);
     view.onclick = view.oninput = view.onchange = null;
     document.dispatchEvent(new Event('sair-tela'));
-    if (p[0] === 'e' && porNum[+p[1]]) return telaEstacao(+p[1], p[2]);
-    if (p[0] === 'resumo') return telaResumo();
-    if (p[0] === 'fotos') return telaFotos(p[1] ? +p[1] : null);
-    if (p[0] === 'exportar') return telaExportar();
-    if (p[0] === 'mais') return telaMais();
-    if (p[0] === 'ref') return telaRef(p[1]);
-    if (p[0] === 'quesitos') return telaQuesitos();
-    if (p[0] === 'config') return telaConfig();
-    return telaLista();
+    if (p[0] === 'e' && porNum[+p[1]]) await telaEstacao(+p[1], p[2]);
+    else if (p[0] === 'resumo') await telaResumo();
+    else if (p[0] === 'fotos') await telaFotos(p[1] ? +p[1] : null);
+    else if (p[0] === 'exportar') await telaExportar();
+    else if (p[0] === 'mais') await telaMais();
+    else if (p[0] === 'ref') await telaRef(p[1]);
+    else if (p[0] === 'quesitos') await telaQuesitos();
+    else if (p[0] === 'config') await telaConfig();
+    else await telaLista();
+    aplicarModoEquipe(p[0] === 'e');
   }
+
+  /* ======================================================= PAINEL DA EQUIPE (somente leitura) */
+  function aplicarModoEquipe(telaEst) {
+    const b = $('#equipeBanner');
+    document.body.classList.toggle('modo-equipe', !!S.modoEquipe);
+    if (!S.modoEquipe) { b.hidden = true; return; }
+    const eq = S.modoEquipe.eq;
+    b.hidden = false;
+    b.innerHTML = `<span>👥 <b>Painel da equipe</b> · somente leitura · dados de ${dataHoraBR(new Date(eq.gerado).getTime())}</span>
+      <span class="linha2"><button class="btn sm sec" data-equipe="drive">Atualizar</button><button class="btn sm" data-equipe="sair">Sair</button></span>`;
+    if (telaEst) $$('#view input, #view textarea, #view select, #view button').forEach(x => {
+      if (!x.matches('[data-act="pendente"], [data-foto]')) x.disabled = true;
+    });
+  }
+  const nomeMembro = v => { const m = S.modoEquipe && S.modoEquipe.eq.membros.find(x => x.vistoriador === v); return nomeVistoriador(v, m && m.nome); };
+
+  async function entrarEquipe(eq) {
+    if (!eq || eq.app !== 'vistoria-jfap-equipe' || !Array.isArray(eq.estacoes)) throw new Error('arquivo não é um painel da equipe deste aplicativo');
+    if (S.modoEquipe) { S.est = S.modoEquipe.guardEst; S.fotos = S.modoEquipe.guardFotos; }
+    flush();
+    S.modoEquipe = { eq, guardEst: S.est, guardFotos: S.fotos };
+    const est = {}; eq.estacoes.forEach(s => { est[s.num] = Object.assign(novoEstado(s.num), JSON.parse(JSON.stringify(s))); est[s.num].fech = Object.assign(novoEstado(0).fech, s.fech); });
+    S.est = est; S.fotos = eq.fotos.map(f => Object.assign({}, f));
+    Nuvem.pausar(true);
+    try { await DB.put('config', eq, 'equipe'); } catch (e) { /* guarda o último painel, se possível */ }
+    if (location.hash === '#/resumo') rota(); else location.hash = '#/resumo';
+  }
+  function sairEquipe() {
+    if (!S.modoEquipe) return;
+    S.est = S.modoEquipe.guardEst; S.fotos = S.modoEquipe.guardFotos;
+    S.modoEquipe = null;
+    Nuvem.pausar(false);
+    toast('Voltou para as suas vistorias');
+    rota();
+  }
+  async function acaoEquipe(qual, prog = () => {}) {
+    if (qual === 'sair') return sairEquipe();
+    if (qual === 'drive') {
+      if (!Nuvem.cfg().url) throw new Error('configure o envio para o Google Drive (Mais → Configurações)');
+      toast('Buscando dados da equipe…', 8000);
+      const eq = await Export.equipeDoDrive(prog);
+      await entrarEquipe(eq); toast('Painel da equipe atualizado'); return;
+    }
+    if (qual === 'arquivo') { $('#inEquipe').value = ''; $('#inEquipe').click(); return; }
+    if (qual === 'ultimo') { const eq = await DB.get('config', 'equipe'); if (!eq) throw new Error('nenhum painel salvo neste aparelho'); return entrarEquipe(eq); }
+    if (qual === 'baixar') {
+      const eq = S.modoEquipe && S.modoEquipe.eq; if (!eq) return;
+      Export.baixar(new Blob([JSON.stringify(eq)], { type: 'application/json' }), `Equipe_Vistoria_JFAP_${eq.gerado.slice(0, 10)}.json`); return;
+    }
+    if (qual === 'planilha') {
+      const eq = S.modoEquipe && S.modoEquipe.eq; if (!eq) return;
+      Export.baixar(await Export.xlsxEquipe(eq, prog), `Vistoria_JFAP_EQUIPE_${eq.gerado.slice(0, 10)}.xlsx`); return;
+    }
+  }
+  document.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-equipe]'); if (!b) return;
+    const st2 = $('#expStatus');
+    b.disabled = true;
+    try { await acaoEquipe(b.dataset.equipe, m => { if (st2) st2.textContent = m; }); if (st2 && b.dataset.equipe !== 'arquivo') st2.textContent = ''; }
+    catch (err) { toast('Painel da equipe: ' + err.message, 5000); if (st2) st2.textContent = 'Erro: ' + err.message; }
+    b.disabled = false;
+  });
+  $('#inEquipe').addEventListener('change', async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    try { await entrarEquipe(JSON.parse(await f.text())); toast('Painel da equipe aberto'); }
+    catch (err) { toast('Arquivo inválido: ' + err.message, 5000); }
+  });
   window.addEventListener('hashchange', rota);
   $('#btnVoltar').addEventListener('click', () => {
     const hsh = location.hash;
@@ -183,6 +252,7 @@
           ${r.mediaGeral !== null ? `<em class="tag ${corNota(r.mediaGeral)}">Média ${num1(r.mediaGeral)}</em>` : ''}
           ${r.alertas ? `<em class="tag alerta">⚠ ${r.alertas}</em>` : ''}
           ${nf ? `<em class="tag">📷 ${nf}</em>` : ''}
+          ${S.modoEquipe && S.modoEquipe.eq.origem[e.num] ? `<em class="tag">👤 ${h(nomeMembro(S.modoEquipe.eq.origem[e.num]))}</em>` : ''}
           ${r.condPend ? `<em class="tag cond">${r.condPend} condicional</em>` : ''}
         </span>
       </span>
@@ -204,6 +274,7 @@
       <section class="est-head">
         <h1>${h(e.titulo)}</h1>
         <p>${h(e.subtitulo)}</p>
+        ${S.modoEquipe ? `<p class="autor">👤 ${S.modoEquipe.eq.origem[num] ? 'Registrada por ' + h(nomeMembro(S.modoEquipe.eq.origem[num])) : 'Ainda não registrada pela equipe'}</p>` : ''}
         <div id="estSum">${resumoTopoEst(e)}</div>
       </section>
 
@@ -306,8 +377,12 @@
     </section>`;
   }
 
+  const temImagem = f => !!(f.thumb || f.blob);
+  const linkFoto = (f, cls) => `<a class="${cls} link" href="${h(f.url || '#')}" target="_blank" rel="noopener" title="${h(f.id)} — abrir no Google Drive"><span class="ph">📷</span><span>${Fotos.pad(f.num, 3)}</span></a>`;
   function miniaturas(num, k) {
-    return fotosDe(num, k).map(f => `<button class="thumb" data-foto="${h(f.id)}" title="${h(f.id)}"><img src="${thumbURL(f)}" alt="Foto ${f.num}" loading="lazy"><span>${Fotos.pad(f.num, 3)}</span></button>`).join('');
+    return fotosDe(num, k).map(f => temImagem(f)
+      ? `<button class="thumb" data-foto="${h(f.id)}" title="${h(f.id)}"><img src="${thumbURL(f)}" alt="Foto ${f.num}" loading="lazy"><span>${Fotos.pad(f.num, 3)}</span></button>`
+      : linkFoto(f, 'thumb')).join('');
   }
 
   /* números de fotos do item: fotos do app + números vindos de planilha importada */
@@ -426,6 +501,7 @@
     const fundo = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.strokeStyle = '#ccd'; ctx.beginPath(); ctx.moveTo(20, c.height - 35); ctx.lineTo(c.width - 20, c.height - 35); ctx.stroke(); };
     fundo();
     if (s.fech.assin) { const im = new Image(); im.onload = () => ctx.drawImage(im, 0, 0, c.width, c.height); im.src = s.fech.assin; }
+    if (S.modoEquipe) return;
     let des = false, ult = null;
     const pos = ev => { const r = c.getBoundingClientRect(); return [(ev.clientX - r.left) * c.width / r.width, (ev.clientY - r.top) * c.height / r.height]; };
     c.addEventListener('pointerdown', ev => { des = true; ult = pos(ev); c.setPointerCapture(ev.pointerId); ev.preventDefault(); });
@@ -494,6 +570,7 @@
     const t = ev.target.closest('button, [data-foto]');
     if (!t) return;
     const num = numAtual();
+    if (S.modoEquipe && num && !t.dataset.foto && t.dataset.act !== 'pendente') return;
 
     if (t.dataset.pav) { S.cfg.filtroPav = t.dataset.pav; salvarCfg(); return telaLista(); }
 
@@ -542,7 +619,7 @@
   });
 
   view.addEventListener('input', ev => {
-    const t = ev.target; const num = numAtual(); if (!num) return;
+    const t = ev.target; const num = numAtual(); if (!num || S.modoEquipe) return;
     const s = st(num);
     if (t.dataset.id) { s.ident[t.dataset.id] = t.value; return salvarEst(num); }
     if (t.dataset.f === 'obs') { const k = t.closest('.item').dataset.k; (s.r[k] ||= {}).obs = t.value; return salvarEst(num); }
@@ -550,7 +627,7 @@
     if (t.dataset.fech && t.tagName !== 'SELECT') { s.fech[t.dataset.fech] = t.value; return salvarEst(num); }
   });
   view.addEventListener('change', ev => {
-    const t = ev.target; const num = numAtual(); if (!num) return;
+    const t = ev.target; const num = numAtual(); if (!num || S.modoEquipe) return;
     const s = st(num);
     if (t.dataset.f === 'prio') { const k = t.closest('.item').dataset.k; const v = s.r[k] ||= {}; v.prio = t.value; v.prioAuto = false; return salvarEst(num); }
     if (t.dataset.f === 'alerta') {
@@ -673,7 +750,9 @@
       ${grupos.length ? grupos.map(({ e, fs }) => `
         <section class="card">
           <h3><a href="#/e/${e.num}">Estação ${pad2(e.num)} — ${h(e.ambiente)}</a> <small>(${fs.length})</small></h3>
-          <div class="galeria">${fs.map(f => `<button class="gthumb" data-foto="${h(f.id)}"><img src="${thumbURL(f)}" alt="" loading="lazy"><span>${Fotos.pad(f.num, 3)} · ${h(f.chave ? f.chave.split('|')[1] : 'Geral')}</span></button>`).join('')}</div>
+          <div class="galeria">${fs.map(f => temImagem(f)
+            ? `<button class="gthumb" data-foto="${h(f.id)}"><img src="${thumbURL(f)}" alt="" loading="lazy"><span>${Fotos.pad(f.num, 3)} · ${h(f.chave ? f.chave.split('|')[1] : 'Geral')}</span></button>`
+            : `<a class="gthumb link" href="${h(f.url || '#')}" target="_blank" rel="noopener"><span class="ph">📷</span><span>${Fotos.pad(f.num, 3)} · ${h(f.chave ? f.chave.split('|')[1] : 'Geral')} · Drive</span></a>`).join('')}</div>
         </section>`).join('') : `<div class="vazio-grande">Nenhuma foto ainda. Abra uma estação e toque em 📷 em qualquer item.</div>`}`;
     $('#filtroFotos').addEventListener('change', ev => { location.hash = ev.target.value ? '#/fotos/' + ev.target.value : '#/fotos'; });
   }
@@ -710,7 +789,27 @@
     });
     const pend = rs.filter(({ e }) => (st(e.num).fech.pend || '').trim());
 
-    view.innerHTML = `
+    const eq = S.modoEquipe && S.modoEquipe.eq;
+    const quadroEquipe = !eq ? '' : `
+      <section class="card">
+        <h3>Equipe — situação por vistoriador</h3>
+        <div class="tabela-wrap"><table class="tabela">
+          <thead><tr><th>Vistoriador</th><th>Estações</th><th>Concluídas</th><th>Itens</th><th>Fotos</th><th>Último envio</th></tr></thead>
+          <tbody>${eq.membros.map(m => {
+            const minhas = rs.filter(x => eq.origem[x.e.num] === m.vistoriador);
+            const it = minhas.reduce((a, x) => [a[0] + x.r.resp, a[1] + x.r.total], [0, 0]);
+            return `<tr><td><b>${h(nomeMembro(m.vistoriador))}</b></td>
+              <td>${minhas.length ? minhas.map(x => `<a href="#/e/${x.e.num}">${pad2(x.e.num)}</a>`).join(' ') : '—'}</td>
+              <td>${minhas.filter(x => x.r.status === 'ok').length}/${minhas.length}</td>
+              <td>${it[1] ? pct(it[0] / it[1]) : '—'}</td><td>${m.fotos}</td>
+              <td>${m.enviado ? dataHoraBR(new Date(m.enviado).getTime()) : '—'}</td></tr>`;
+          }).join('')}
+          <tr><td><b>Sem registro</b></td><td colspan="5">${rs.filter(x => !eq.origem[x.e.num]).map(x => pad2(x.e.num)).join(' ') || '—'}</td></tr>
+          </tbody></table></div>
+        ${eq.conflitos.length ? `<p class="aviso peq">Estações preenchidas por mais de um vistoriador: ${h(eq.conflitos.join('; '))}.</p>` : ''}
+        <p class="dica">Estações iniciadas: ${Object.keys(eq.origem).length} de ${EST.length} · Fotos da equipe: ${eq.fotos.length}.</p>
+      </section>`;
+    view.innerHTML = `${quadroEquipe}
       <section class="kpis">
         <div class="kpi"><b>${rs.filter(x => x.r.status === 'ok').length}<small>/${EST.length}</small></b><span>concluídas</span></div>
         <div class="kpi ${corNota(mg)}"><b>${num1(mg)}</b><span>média geral P</span></div>
@@ -1000,6 +1099,18 @@
         <p>Planilha preenchida + fotos + backup do aplicativo, em um único arquivo.</p>
         <button class="btn" data-exp="pacote">Gerar pacote</button>
       </section>
+      <section class="card exp destaque-eq">
+        <h3>👥 Painel da equipe</h3>
+        <p>Acompanhe a situação de todas as estações, de todos os vistoriadores, sem misturar com as suas respostas (somente leitura).</p>
+        ${S.modoEquipe ? `<div class="linha2">
+            <button class="btn sm" data-equipe="planilha">Planilha da equipe (.xlsx)</button>
+            <button class="btn sm sec" data-equipe="baixar">Salvar arquivo da equipe (.json)</button>
+            <button class="btn sm sec" data-equipe="sair">Sair do painel</button></div>`
+        : `<div class="linha2">
+            <button class="btn sm" data-equipe="drive" ${Nuvem.cfg().url ? '' : 'disabled'}>Atualizar do Google Drive</button>
+            <button class="btn sm sec" data-equipe="arquivo">Abrir arquivo da equipe (.json)</button>
+            <button class="btn sm sec" data-equipe="ultimo">Último painel</button></div>`}
+      </section>
       <section class="card exp">
         <h3>Consolidar equipe (Google Drive)</h3>
         <p>Junta as respostas enviadas pelos vistoriadores 1 a 4 numa planilha única (com os links das fotos no Drive), baixa o arquivo e salva uma cópia em <b>Vistoria JFAP / Consolidado</b>. Peça à equipe um “Enviar agora” antes.</p>
@@ -1025,7 +1136,8 @@
       $$('[data-exp]').forEach(x => { x.disabled = true; });
       try {
         flush();
-        if (tipo === 'xlsx') await Export.xlsx({ fotos: $('#xFotos').checked, prog });
+        if (S.modoEquipe && ['zip', 'pacote', 'backup', 'restaurar', 'importar'].includes(tipo)) throw new Error('indisponível no painel da equipe — toque em “Sair do painel” para usar com as suas vistorias');
+        if (tipo === 'xlsx') await Export.xlsx({ fotos: $('#xFotos').checked && !S.modoEquipe, prog });
         if (tipo === 'pdf') await Export.relatorio({ vazias: $('#rVazias').checked, prog });
         if (tipo === 'zip') await Export.zipFotos({ prog });
         if (tipo === 'pacote') await Export.pacote({ prog });
@@ -1075,7 +1187,7 @@
   }
 
   // API para o módulo de exportação
-  window.App = { S, st, porNum, EST, D, nomeVistoriador, fotosDe, faixaFotos, evidenciasItem, textoQuesito, nomeItem, dataBR, dataHoraBR, carregar, h, nl, pct, num1, pad2, STATUS_TXT, corNota, corPrio };
+  window.App = { S, st, porNum, EST, D, nomeVistoriador, entrarEquipe, fotosDe, faixaFotos, evidenciasItem, textoQuesito, nomeItem, dataBR, dataHoraBR, carregar, h, nl, pct, num1, pad2, STATUS_TXT, corNota, corPrio };
 
   (async () => {
     try {

@@ -72,6 +72,12 @@ do Google Apps Script na conta que guardará os arquivos e passa a URL e o códi
 vistoriadores. O passo a passo, com botão para copiar o código, está no app em *Mais → Configurar o
 Google Drive*. Não é preciso cadastro no Google Cloud nem login dos vistoriadores.
 
+**Painel da equipe.** *Exportar → Painel da equipe* abre, **somente para leitura**, a situação de
+todas as estações de todos os vistoriadores — direto do Google Drive (“Atualizar do Google Drive”) ou de
+um arquivo `Equipe_Vistoria_JFAP_<data>.json` (“Abrir arquivo da equipe”). Mostra o quadro por
+vistoriador, o resumo geral, cada estação com quem a registrou e links das fotos no Drive, sem misturar
+com as respostas do próprio aparelho (que continuam sendo enviadas normalmente ao sair do painel).
+
 **Consolidar.** *Exportar → Consolidar equipe* junta as respostas dos 4 vistoriadores numa planilha
 única (com links das fotos no Drive), baixa o arquivo e salva uma cópia em `Vistoria JFAP / Consolidado`.
 Se uma estação tiver sido preenchida por mais de um vistoriador, vale a versão mais recente e o app avisa.

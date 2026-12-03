@@ -29,6 +29,14 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .topbar-title strong { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-title small { opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn { background: none; border: 0; color: #fff; padding: 6px; margin-left: -6px; cursor: pointer; }
+.equipe-banner { position: sticky; top: 52px; z-index: 19; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 16px; background: #fff4cc; color: #3d3000; font-size: 13.5px; border-bottom: 1px solid #e9c84a; }
+@media (prefers-color-scheme: dark) { .equipe-banner { background: #3a3112; color: #f6e6a6; border-color: #6b5a1c; } }
+.thumb.link, .gthumb.link { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; color: var(--tx); background: var(--azul-cl); }
+.thumb.link .ph { font-size: 22px; } .thumb.link span:last-child { position: static; background: none; color: var(--tx); }
+.gthumb.link { aspect-ratio: auto; min-height: 100px; padding: 8px; text-align: center; }
+.gthumb.link .ph { font-size: 30px; }
+.autor { margin-top: 4px !important; font-weight: 600; color: var(--tx) !important; }
+.destaque-eq { border: 2px solid var(--azul2); }
 .nuvem-ind { color: #fff; text-decoration: none; font-size: 12.5px; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,.14); white-space: nowrap; }
 .nuvem-ind.pend { background: rgba(255,192,0,.3); }
 .nuvem-ind.erro { background: rgba(217,48,37,.55); }
